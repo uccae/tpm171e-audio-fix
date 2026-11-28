@@ -14,8 +14,8 @@ Check the TV model and firmware against [Tested setup](#tested-setup), and selec
 
 ### Windows
 
-1. Extract the patch ZIP. If Windows shows an **Unblock** checkbox in the ZIP's Properties, select it before extracting your trusted copy.
-2. Double-click **Start-PhilipsArcFix.cmd**. It uses the Windows PowerShell 5.1 already included with Windows. If ADB is missing, [download Platform-Tools for Windows](https://dl.google.com/android/repository/platform-tools-latest-windows.zip), extract it, and put the whole `platform-tools` folder next to the launcher. The launcher also checks for ADB on `PATH` and in `C:\platform-tools`.
+1. Extract the patch ZIP.
+2. Double-click **Start-PhilipsArcFix.cmd**. It uses Windows PowerShell 5.1. If Windows marked the script as downloaded, the launcher asks once before unblocking that file. For a copy you trust, press **y** to continue. If ADB is missing, [download Platform-Tools for Windows](https://dl.google.com/android/repository/platform-tools-latest-windows.zip), extract it, and put the whole `platform-tools` folder next to the launcher. The launcher also checks for ADB on `PATH` and in `C:\platform-tools`.
 3. Press **Enter** to check. If you need to change the TV's state, reopen the launcher, choose **2** to apply or **3** to roll back, then confirm with **y**.
 
 The launcher uses the only authorized ADB device it finds. If several devices are connected, disconnect the others or use the commands below to choose the TV explicitly.
