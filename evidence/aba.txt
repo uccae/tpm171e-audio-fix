@@ -1,0 +1,21 @@
+Sanitized excerpt from downmix_experiment_v2.txt.
+Phase labels added. Log prefixes and unrelated lines omitted.
+
+Set system cli mode : 0
+
+[A: baseline]
+(0x028a) | 00000100 DTV>Usage: outsel [u4Sel]
+current u4Sel: 0
+CLI Command Return Value (-1)
+
+[B: changed value]
+(0x028a) | 00000000 DTV>Usage: outsel [u4Sel]
+current u4Sel: 0
+CLI Command Return Value (-1)
+
+[A: restored value]
+(0x028a) | 00000100 DTV>Usage: outsel [u4Sel]
+current u4Sel: 0
+CLI Command Return Value (-1)
+
+Set system cli mode : 2
