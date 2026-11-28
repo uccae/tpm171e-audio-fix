@@ -2,6 +2,14 @@
 
 The Samsung system reported Dolby Digital 5.1, yet a rear-channel test was audible from the front speakers too. On one Philips TV, changing the live APROC value at `0x28A` from `0x100` to `0x0` removed the audible rear-to-front bleed. Restoring `0x100` brought it back. In a follow-up with a rear-heavy Apple Music mix, the front speakers also became noticeably quieter after applying the change.
 
+## Downloads for Windows
+
+- **Patch** → [Download ZIP](https://github.com/uccae/tpm171e-audio-fix/archive/refs/heads/main.zip)
+- **PowerShell 7.6.6** → [Download x64 installer (.msi)](https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/PowerShell-7.6.6-win-x64.msi) · [Download ARM64 installer (.msi)](https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/PowerShell-7.6.6-win-arm64.msi)
+- **ADB (Android SDK Platform-Tools)** → [Download Windows ZIP](https://dl.google.com/android/repository/platform-tools-latest-windows.zip)
+
+Extract both ZIP files. Keep `adb.exe` in its extracted Platform-Tools folder. Open PowerShell 7 (`pwsh`) to run the patch. You can skip the installer if you already have PowerShell 7.2 or later.
+
 ## Tested setup
 
 | Component | Tested configuration |
@@ -31,12 +39,6 @@ The [sanitized excerpt](evidence/aba.txt) records the register, selector and CLI
 - The workaround stayed active through the source changes and audio-format changes tried on the tested setup. The available monitor history shows repeated `0x0` readbacks. It does not identify each transition, so there is no per-source or per-format compatibility matrix.
 - Ordinary standby and wake also preserved the change in the reported test.
 - A full TV reboot restored `0x100`. The monitor recorded `0x100` after the reboot and `0x0` after reapplying the workaround. The register write is a runtime change.
-
-## Downloads for Windows
-
-1. Download and extract the [patch ZIP](https://github.com/uccae/tpm171e-audio-fix/archive/refs/heads/main.zip).
-2. Install PowerShell 7.2 or later if you do not already have it. Choose the Windows x64 or ARM64 MSI for your system, then open PowerShell 7 (`pwsh`). Windows PowerShell 5.1 is older than the required version. [PowerShell 7 downloads](https://github.com/PowerShell/PowerShell/releases/latest)
-3. Download **SDK Platform-Tools for Windows** and extract the whole ZIP together. The folder contains `adb.exe` and the files it needs. [Android SDK Platform-Tools downloads](https://developer.android.com/tools/releases/platform-tools#downloads)
 
 ## Check or apply
 
