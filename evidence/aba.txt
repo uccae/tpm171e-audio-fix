@@ -1,4 +1,5 @@
 Sanitized excerpt from downmix_experiment_v2.txt.
+Stimulus: Center_only.ac3 (experimenter's note; the log does not show the filename).
 Phase labels added. Log prefixes and unrelated lines omitted.
 
 Set system cli mode : 0

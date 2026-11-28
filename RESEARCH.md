@@ -1,6 +1,6 @@
 # Research notes
 
-The investigation followed the surround signal from playback to the TV's audio processor. A rear-only channel test was audible up front even though the Samsung system reported Dolby Digital 5.1. The aim was to find where the channels were being mixed and then test one variable at a time.
+The investigation followed the center-only AC-3 test signal from playback to the TV's audio processor. The Samsung system reported Dolby Digital 5.1, and the center signal was also audible from front left and right. This test isolated routing from the channel content of the input. A separate Apple Music check used a rear-heavy mix.
 
 ## Trace the audio path
 
@@ -18,13 +18,28 @@ The earlier investigation described two static-analysis steps: decoding the ADSP
 
 Host-driver strings name `Amixer0` and `Amixer1` as separate main mixer selections and expose separate diagnostics for their buffers and decoder side information. The driver also distinguishes its mixer selector from the output selector. The argument-free `outsel` used in the runtime test reports `0`, labelled `dmx` in its own usage output. That reading cannot identify either Amixer instance.
 
-The earlier static analysis flagged a candidate mixing function at `0x16508` and focused on the `Amixer0` path. Treat the address as a reference within the earlier analysis. The recovered instruction listing and its image mapping were unavailable for this write-up, so the function's exact input channels, coefficients, and relationship to `Amixer1` could not be checked. The driver labels and the runtime experiment are separate evidence.
+### What the earlier disassembly reported
+
+The original investigation identified `0x16508` as a mixing routine. It reported different branch conditions for `Amixer0` and `Amixer1`, and identified `SMULL` and `QADD` on the mixing path. `SMULL` produces a signed 64-bit product from 32-bit operands. `QADD` performs a signed 32-bit addition with saturation. These operations are consistent with fixed-point weighting and mixing. To derive the coefficients, the full data flow would also have to show which operands were loaded and how the product was shifted before addition. [Arm instruction reference](https://developer.arm.com/cfs-file/__key/communityserver-blogs-components-weblogfiles/00-00-00-21-42/7563.ARM-white-paper-_2D00_-DSP-capabilities-of-Cortex_2D00_M4-and-Cortex_2D00_M7.pdf)
+
+The reported interpretation was that the routine stored the mixed samples back into the PCM buffer in place, then passed all six channels downstream. If that interpretation holds, the stream can still carry six channels while sharing signal between them. Rechecking the claim requires matching the load and store addresses, tracing the downstream channel count and stride, and comparing the branch operands in each mixer path. The recovered listing and image mapping were unavailable during this review. The exact predicates, affected PCM lanes, and coefficients remain unverified.
+
+### RiscEnc buffers
+
+The host driver exposes two RiscEnc buffer descriptors. Its diagnostic strings identify a base address, block size, end field, current position and channel count for each direction. The up descriptor also has a separate pointer for side information. The driver exposes read- and write-position update functions in both directions, and the HDMI trace logs a paired down-buffer read/write position after encoder initialization.
+
+| Descriptor | Fields visible in driver diagnostics | Pointer updates visible in driver symbols |
+| --- | --- | --- |
+| RiscEnc up | Base, block size, end, current position, channel count and side-information buffer | Write position on the host side, read position on the APROC side |
+| RiscEnc down | Base, block size, end, current position and channel count | Read position on the host side, write position on the APROC side |
+
+These fields support a bidirectional ring-buffer interpretation. The available evidence gives the logical fields and update directions. Field offsets, wrap rules, sample layout, and the connection from the candidate mixer's stores to a specific RiscEnc buffer still need a recovered listing or matched runtime trace.
 
 ## APROC initialization and the bit-mask hypothesis
 
-A three-word APROC read starting at `0x28A` returned `0x100 0x100 0x100` at baseline. After the write it returned `0x0 0x100 0x100`. That records the initial values observed at `0x28A–0x28C` and shows that the neighbouring words retained their readings during the intervention. A full TV reboot restored the observed baseline at `0x28A`. The captured readings leave open which initialization routine set these words and whether all three share one initialization path.
+The earlier static analysis identified `0x240DC` as the candidate initialization routine for `0x28A–0x28C`. A three-word APROC read starting at `0x28A` returned `0x100 0x100 0x100` at baseline and `0x0 0x100 0x100` after the write. A full TV reboot restored `0x100` at `0x28A`. The live readings establish the observed values. Verifying the candidate routine requires tracing its stores to the APROC addresses with the recovered image mapping.
 
-The initial, changed, and restored values were `0x100 → 0x0 → 0x100`. The rear-to-front bleed disappeared in the middle phase and returned in the final phase, while `outsel` reported `0` throughout. In the two observed register states, the only changed bit was bit 8. A missing or incorrect bit mask in one mixer path is a candidate explanation. Establishing it would require a verified link between a specific instruction, this APROC word, and the resulting audio routing. The bit's documented meaning, the responsible routine, and the precise mechanism remain unknown. [Sanitized A/B/A capture](evidence/aba.txt)
+The initial, changed, and restored values were `0x100 → 0x0 → 0x100`. The center signal's bleed into front left and right disappeared in the middle phase and returned in the final phase, while `outsel` reported `0` throughout. In the two observed register states, the only changed bit was bit 8. A missing or incorrect bit mask in one mixer path is a candidate explanation. Establishing it would require a verified link between a specific instruction, this APROC word, and the resulting audio routing. The bit's documented meaning, the responsible routine, and the precise mechanism remain unknown. [Sanitized A/B/A capture](evidence/aba.txt)
 
 ## Similar report from 2022
 
