@@ -37,7 +37,7 @@ All three phases used `Center_only.ac3`. The local stimulus decodes as six-chann
 
 The sanitized excerpt records the register, selector and CLI mode. Speaker observations are qualitative. The source-file check above measures the test input only. In a separate listening check with a rear-heavy Apple Music mix, the front speakers became noticeably quieter after applying the change. [A/B/A log excerpt](evidence/aba.txt)
 
-`outsel` continued to report `0` (labelled `dmx` in its usage output) throughout. The two tested register values differ by `0x100`, so bit 8 (counting from zero) is the single changed bit. One hypothesis is that `0x28A` contains flags and that this bit affects a downmix or channel-routing path. The bit's firmware-defined purpose and the processing stage it controls remain unknown. Other register values and bits were outside this experiment.
+`outsel` reported `0` (labelled `dmx`) throughout. The two tested register values differ only at bit 8. The restored ADSP code shows that the primary mixer gate tests all of `0x28A`, so `0x100` passes the gate and `0x0` bypasses it. A missing bit mask is one explanation for the difference between this gate and the other mixer paths. The intended meaning of bit 8 remains unknown. [Research notes](RESEARCH.md#register-initialization-and-mixer-gates)
 
 ## What survived
 
