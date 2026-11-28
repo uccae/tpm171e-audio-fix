@@ -4,55 +4,52 @@ The Samsung system reported Dolby Digital 5.1, yet `Center_only.ac3` was audible
 
 ## Downloads
 
-**Patch** · [Download ZIP](https://github.com/uccae/tpm171e-audio-fix/archive/refs/heads/main.zip)
-
-| System | PowerShell 7.6.6 installer | Android SDK Platform-Tools |
-| --- | --- | --- |
-| Windows | [x64 MSI](https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/PowerShell-7.6.6-win-x64.msi) · [ARM64 MSI](https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/PowerShell-7.6.6-win-arm64.msi) | [ADB for Windows ZIP](https://dl.google.com/android/repository/platform-tools-latest-windows.zip) |
-| macOS | [Apple silicon PKG](https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/powershell-7.6.6-osx-arm64.pkg) · [Intel PKG](https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/powershell-7.6.6-osx-x64.pkg) | [ADB for macOS ZIP](https://dl.google.com/android/repository/platform-tools-latest-darwin.zip) |
-
-Use PowerShell 7.2 or later. The live hardware test used Windows. The macOS steps use the same PowerShell script and ADB commands.
+- [Download the patch ZIP](https://github.com/uccae/tpm171e-audio-fix/archive/refs/heads/main.zip)
+- **Windows** · [ADB ZIP](https://dl.google.com/android/repository/platform-tools-latest-windows.zip)
+- **macOS** · [ADB ZIP](https://dl.google.com/android/repository/platform-tools-latest-darwin.zip) · PowerShell 7.6.6 installers for [Apple silicon](https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/powershell-7.6.6-osx-arm64.pkg) and [Intel](https://github.com/PowerShell/PowerShell/releases/download/v7.6.6/powershell-7.6.6-osx-x64.pkg)
 
 ## Quick start
 
-1. Confirm the TV reports the firmware in [Tested setup](#tested-setup) and is using HDMI ARC.
-2. Extract the patch ZIP. Extract Platform-Tools separately, then move the whole `platform-tools` folder next to `Philips-ArcDownmixFix.ps1` in the extracted patch folder.
-3. Open **PowerShell 7** from Start on Windows. On macOS, open Terminal and enter `pwsh`. In PowerShell, run `Set-Location -LiteralPath 'PATH_TO_PATCH_FOLDER'` and replace the placeholder with the full path of the extracted folder. Keep the single quotes around the path.
+Check the TV model and firmware against [Tested setup](#tested-setup), and select HDMI ARC.
 
-### 1. Find the TV and check the register
+### Windows
 
-Run the following in PowerShell 7. When prompted, enter the first column of the TV row marked `device`. Use the same window for the rest of the commands.
+1. Extract the patch ZIP. If Windows shows an **Unblock** checkbox in the ZIP's Properties, select it before extracting your trusted copy.
+2. Double-click **Start-PhilipsArcFix.cmd**. It uses the Windows PowerShell 5.1 already included with Windows. If ADB is missing, [download Platform-Tools for Windows](https://dl.google.com/android/repository/platform-tools-latest-windows.zip), extract it, and put the whole `platform-tools` folder next to the launcher. The launcher also checks for ADB on `PATH` and in `C:\platform-tools`.
+3. Press **Enter** to check. If you need to change the TV's state, reopen the launcher, choose **2** to apply or **3** to roll back, then confirm with **y**.
+
+The launcher uses the only authorized ADB device it finds. If several devices are connected, disconnect the others or use the commands below to choose the TV explicitly.
+
+> **Warning.** Apply and Rollback write to an undocumented DSP register while the TV is running. Audio loss or a TV hang is possible. Other engineering commands triggered a watchdog restart during this investigation. If the TV stops responding, stop issuing commands, perform a full restart, and check the register again once the TV is reachable.
+
+### macOS and direct PowerShell commands
+
+On macOS, install PowerShell 7.2 or later. The direct commands also work with Windows PowerShell 5.1. Open PowerShell in the extracted patch folder. Select the line for the ADB executable you have, or set `$adb` to its full path.
+
+- **macOS** · `$adb = './platform-tools/adb'`
+- **Windows** · `$adb = './platform-tools/adb.exe'`
 
 ```powershell
-$adb = if ($IsWindows) { './platform-tools/adb.exe' } else { './platform-tools/adb' }
 & $adb devices
-$tv = Read-Host 'Enter the TV identifier from the first column'
+$tv = Read-Host 'Enter the TV identifier from the first column of the row marked device'
 ./Philips-ArcDownmixFix.ps1 -Serial $tv -AdbPath $adb -Action Check
 ```
 
-If you already have ADB elsewhere, use the full path to that executable as `$adb` instead of the first line.
+If the TV is already configured to accept network ADB on port 5555, reconnect with `& $adb connect 'TV_IP:5555'` using the TV's address. If the row says `unauthorized`, accept the debugging prompt on the TV. Continue when it says `device`. [ADB connection guide](https://developer.android.com/tools/adb#Enabling)
 
-- **No TV listed:** Switch the TV on and connect it through ADB. For a TV already configured to accept network ADB on port 5555, run `& $adb connect 'TV_IP:5555'` with the TV's address. Then run `& $adb devices` again. [ADB connection guide](https://developer.android.com/tools/adb#Enabling)
-- **`unauthorized` or `offline`:** Accept the debugging prompt on the TV if it is shown. Continue when the TV row says `device`.
-- **Script blocked on Windows:** If Windows marked the script as downloaded and you trust this copy, run `Unblock-File -LiteralPath ./Philips-ArcDownmixFix.ps1` and retry. [Microsoft PowerShell documentation](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/unblock-file)
+### Apply the workaround
 
-`Check` reads the register. If it reports `0x00000000` with `outsel = 0`, the workaround is already active. If it reports `0x00000100` with `outsel = 0`, continue to Apply. If the script reports an error, resolve it before applying.
-
-### 2. Apply the workaround
-
-Keep the ARC source and playback format steady during the run, and close any other audio CLI monitors.
-
-> **Warning.** This writes to an undocumented DSP register while the TV is running. The write can cause audio loss or a TV hang. Other engineering commands triggered a watchdog restart during the investigation. If the TV stops responding, stop issuing commands, perform a full restart, and check the register again once the TV is reachable.
+If Check reports `0x00000000` with `outsel = 0`, the workaround is already active. If it reports `0x00000100` with `outsel = 0`, use option **2** in the launcher or run the command below in the same PowerShell window. Close any other TV audio CLI sessions and keep the source and format steady during the run.
 
 ```powershell
 ./Philips-ArcDownmixFix.ps1 -Serial $tv -AdbPath $adb -Action Apply
 ```
 
-A successful write reports `Verified 0x28A 0x00000100 -> 0x0 with outsel = 0. Supervisor mode 2 confirmed.` The patch stays active after you close PowerShell. A full TV reboot reset it on the tested unit. To undo it without rebooting, use [Rollback](#roll-back-manually).
+A successful write reports `Verified 0x28A 0x00000100 -> 0x0 with outsel = 0. Supervisor mode 2 confirmed.` The patch stays active when you close the window. A full TV reboot reset it on the tested unit.
 
 ## Roll back manually
 
-With the TV reachable and the same ARC setup active, run the guarded rollback yourself. It takes the same fresh readings and writes `0x100` only from `0x0` with `outsel = 0`. If the register already reads `0x100` with `outsel = 0`, there is nothing to write.
+Choose **3** in the Windows launcher or run the command below in the same PowerShell window. It takes the same fresh readings and writes `0x100` only from `0x0` with `outsel = 0`. If the register already reads `0x100` with `outsel = 0`, there is nothing to write.
 
 ```powershell
 ./Philips-ArcDownmixFix.ps1 -Serial $tv -AdbPath $adb -Action Rollback

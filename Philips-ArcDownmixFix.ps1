@@ -1,13 +1,17 @@
-#Requires -Version 7.2
+#Requires -Version 5.1
 
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Command')]
 param(
-    [Parameter(Mandatory)]
+    [Parameter(Mandatory, ParameterSetName = 'Command')]
     [ValidatePattern('^[A-Za-z0-9_.:\[\]-]+$')]
     [string] $Serial,
 
+    [Parameter(ParameterSetName = 'Command')]
     [ValidateSet('Check', 'Apply', 'Rollback')]
     [string] $Action = 'Check',
+
+    [Parameter(Mandatory, ParameterSetName = 'Menu')]
+    [switch] $Menu,
 
     [string] $AdbPath = 'adb'
 )
@@ -15,15 +19,42 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $timeoutMs = 15000
-$adb = (Get-Command -Name $AdbPath -CommandType Application | Select-Object -First 1).Path
+$adbArgumentPattern = '^[A-Za-z0-9_.:\[\]-]+$'
+if ($Menu -and -not $PSBoundParameters.ContainsKey('AdbPath')) {
+    $windowsAdb = (Join-Path $PSScriptRoot 'platform-tools/adb.exe')
+    $systemAdb = "${env:SystemDrive}\platform-tools\adb.exe"
+    if (Test-Path -LiteralPath $windowsAdb -PathType Leaf) {
+        $AdbPath = $windowsAdb
+    }
+    elseif ($env:SystemDrive -and (Test-Path -LiteralPath $systemAdb -PathType Leaf)) {
+        $AdbPath = $systemAdb
+    }
+}
+
+$adbCommand = Get-Command -Name $AdbPath -CommandType Application -ErrorAction SilentlyContinue |
+    Select-Object -First 1
+if (-not $adbCommand) {
+    throw 'ADB was not found. Extract the Android platform-tools folder next to this script or add adb to PATH.'
+}
+$adb = $adbCommand.Path
 
 function Start-AdbProcess([string[]] $Arguments) {
     $info = [System.Diagnostics.ProcessStartInfo]::new($adb)
     $info.UseShellExecute = $false
     $info.RedirectStandardOutput = $true
     $info.RedirectStandardError = $true
-    foreach ($argument in (@('-s', $Serial) + $Arguments)) {
-        $info.ArgumentList.Add($argument)
+    $commandArguments = $Arguments
+    if ($Serial) { $commandArguments = @('-s', $Serial) + $Arguments }
+
+    if ($PSVersionTable.PSVersion.Major -eq 5) {
+        # .NET Framework uses a string. ADB flags and serials must be single words.
+        if ($commandArguments -cnotmatch $adbArgumentPattern) {
+            throw 'An ADB argument contains unsupported characters.'
+        }
+        $info.Arguments = $commandArguments -join ' '
+    }
+    else {
+        foreach ($argument in $commandArguments) { $info.ArgumentList.Add($argument) }
     }
     return [System.Diagnostics.Process]::Start($info)
 }
@@ -50,6 +81,11 @@ function Invoke-Adb([string[]] $Arguments, [string] $Operation) {
             # This shell warning does not prevent commands or MTK_KL responses.
             $diagnostics = ($diagnostics -split '\r?\n' | Where-Object {
                 $_.Trim() -cne "sh: can't create /proc/sys/kernel/printk: Permission denied"
+            }) -join "`n"
+        }
+        if ($Arguments.Count -eq 1 -and $Arguments[0] -ceq 'devices') {
+            $diagnostics = ($diagnostics -split '\r?\n' | Where-Object {
+                $_.Trim() -cnotmatch '^\* daemon (?:not running; starting now at tcp:\d+|started successfully)$'
             }) -join "`n"
         }
         if ($process.ExitCode -ne 0 -or $diagnostics.Trim()) {
@@ -118,6 +154,38 @@ function Read-AudioState {
         throw 'The two 0x28A and outsel samples disagree.'
     }
     return $single
+}
+
+if ($Menu) {
+    Write-Host 'Philips HDMI ARC Fix'
+    $deviceList = Invoke-Adb @('devices') 'Finding the TV'
+    $devices = [regex]::Matches($deviceList, '(?m)^\s*(\S+)[ \t]+device[ \t]*\r?$')
+    if ($devices.Count -eq 0) {
+        throw 'No authorized TV found. Turn it on, reconnect it through ADB, and accept the debugging prompt if shown.'
+    }
+    if ($devices.Count -gt 1) {
+        throw 'More than one ADB device is connected. Disconnect the other devices and reopen this launcher.'
+    }
+    $detectedSerial = $devices[0].Groups[1].Value
+    if ($detectedSerial -cnotmatch $adbArgumentPattern) { throw 'The TV identifier contains unsupported characters.' }
+    $Serial = $detectedSerial
+
+    Write-Host ''
+    Write-Host '1  Check status'
+    Write-Host '2  Apply the fix'
+    Write-Host '3  Roll back'
+    $selection = Read-Host 'Choose 1, 2 or 3 (Enter = check)'
+    switch ($selection) {
+        ''  { $Action = 'Check' }
+        '1' { $Action = 'Check' }
+        '2' { $Action = 'Apply' }
+        '3' { $Action = 'Rollback' }
+        default { throw 'Please reopen the launcher and choose 1, 2 or 3.' }
+    }
+    if ($Action -ne 'Check') {
+        Write-Warning 'Writing the TV audio register can interrupt sound or hang the TV.'
+        if ((Read-Host "Run ${Action}? [y/N]") -ne 'y') { return }
+    }
 }
 
 $capture = @{ Process = $null; Pending = $null }
@@ -209,5 +277,13 @@ if ($failure) {
         Write-Warning 'A register write was attempted. Run Check after recovery before deciding whether to roll back.'
     }
     throw $failure
+}
+if ($Menu -and $Action -eq 'Check' -and $before.Selector -eq '0') {
+    if ($before.Register -eq 0) {
+        Write-Host 'The fix is already active.'
+    }
+    else {
+        Write-Host 'The fix is off. Reopen the launcher and choose 2 to apply it.'
+    }
 }
 Write-Output "$result Supervisor mode 2 confirmed."
