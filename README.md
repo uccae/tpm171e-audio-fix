@@ -32,11 +32,17 @@ The [sanitized excerpt](evidence/aba.txt) records the register, selector and CLI
 - Ordinary standby and wake also preserved the change in the reported test.
 - A full TV reboot restored `0x100`. The monitor recorded `0x100` after the reboot and `0x0` after reapplying the workaround. The register write is a runtime change.
 
+## Downloads for Windows
+
+1. Download and extract the [patch ZIP](https://github.com/uccae/tpm171e-audio-fix/archive/refs/heads/main.zip).
+2. Install PowerShell 7.2 or later if you do not already have it. Choose the Windows x64 or ARM64 MSI for your system, then open PowerShell 7 (`pwsh`). Windows PowerShell 5.1 is older than the required version. [PowerShell 7 downloads](https://github.com/PowerShell/PowerShell/releases/latest)
+3. Download **SDK Platform-Tools for Windows** and extract the whole ZIP together. The folder contains `adb.exe` and the files it needs. [Android SDK Platform-Tools downloads](https://developer.android.com/tools/releases/platform-tools#downloads)
+
 ## Check or apply
 
-Use PowerShell 7.2 or later and Android Platform Tools (`adb`). Start with an already authorized ADB session to your own TV. Confirm the model, firmware and receiver above, select HDMI ARC, and start the Dolby Digital 5.1 test material. Run one session at a time and close any other audio CLI monitors before starting. Keep the source and playback format steady during each run.
+Start with an already authorized ADB session to your own TV. Confirm the model, firmware and receiver above, select HDMI ARC, and start the Dolby Digital 5.1 test material. Run one session at a time and close any other audio CLI monitors before starting. Keep the source and playback format steady during each run.
 
-Run from the repository directory. Replace `TV_SERIAL` with the matching identifier from `adb devices`. Use `-AdbPath` if `adb` is outside your `PATH`.
+Run from the extracted patch folder in PowerShell 7. Replace `TV_SERIAL` with the matching identifier from `adb devices`. If `adb` is outside your `PATH`, run `adb.exe` from the extracted Platform-Tools folder to list devices. Pass its full path with `-AdbPath` when you run the script.
 
 ```powershell
 adb devices
