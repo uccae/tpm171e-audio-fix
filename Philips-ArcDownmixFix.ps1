@@ -45,7 +45,14 @@ function Invoke-Adb([string[]] $Arguments, [string] $Operation) {
         if (-not $process.WaitForExit($timeoutMs) -or -not $output.Wait($timeoutMs) -or -not $errorOutput.Wait($timeoutMs)) {
             throw "$Operation timed out."
         }
-        if ($process.ExitCode -ne 0 -or $errorOutput.Result.Trim()) {
+        $diagnostics = $errorOutput.Result.Trim()
+        if ($Arguments.Count -ge 2 -and $Arguments[0] -ceq 'shell' -and $Arguments[1] -ceq 'cli_shell') {
+            # This shell warning does not prevent commands or MTK_KL responses.
+            $diagnostics = ($diagnostics -split '\r?\n' | Where-Object {
+                $_.Trim() -cne "sh: can't create /proc/sys/kernel/printk: Permission denied"
+            }) -join "`n"
+        }
+        if ($process.ExitCode -ne 0 -or $diagnostics.Trim()) {
             throw "$Operation failed (ADB exit code $($process.ExitCode))."
         }
         return $output.Result.Trim()
@@ -80,17 +87,37 @@ function Set-ReadBoundary {
     $null = Wait-LogMatch "\bPhilipsArcFix\s*:\s*$marker\s*$" 'the log marker'
 }
 
-function Read-AudioState {
+function Read-AudioSample([ValidateSet(1, 3)][int] $WordCount) {
     Set-ReadBoundary
     # The firmware can flush the rr response together with the outsel usage line.
-    $null = Invoke-Adb @('shell', 'cli_shell', 'aud.aproc.rr', '0x28a', '3') 'Register read'
+    $null = Invoke-Adb @('shell', 'cli_shell', 'aud.aproc.rr', '0x28a', [string] $WordCount) 'Register read'
     $null = Invoke-Adb @('shell', 'cli_shell', 'aud.uop.ms12.outsel') 'Output selector query'
-    $register = Wait-LogMatch '\bMTK_KL\s*:.*\(0x028a\)\s*\|\s*([0-9a-f]{8})(?=\s|$)' 'a fresh 0x28A readback'
-    $selector = Wait-LogMatch '\bMTK_KL\s*:.*\bcurrent u4Sel:\s*([0-9]+)\s*$' 'a fresh outsel response'
+    $register = Wait-LogMatch '\bMTK_KL\s*:.*\(0x028a\)\s*\|\s*([0-9a-fA-F]{8}(?:[ \t]+[0-9a-fA-F]{8})*)(?=[ \t]*(?:DTV>|$))' 'a fresh 0x28A readback'
+    $words = $register.Groups[1].Value -split '[ \t]+'
+    if ($words.Count -ne $WordCount) {
+        throw "Unexpected 0x28A readback width. Requested $WordCount word(s), received $($words.Count)."
+    }
+
+    # Fail if another register or selector response interrupts the expected pair.
+    $selector = Wait-LogMatch '\bMTK_KL\s*:.*(?:\bcurrent u4Sel:\s*([0-9]+)\s*$|\(0x028a\)\s*\|)' 'a fresh outsel response'
+    if (-not $selector.Groups[1].Success) { throw 'An extra 0x28A row arrived before the selector.' }
+    $completion = Wait-LogMatch '\bMTK_KL\s*:.*(?:\bCLI Command Return Value \((-?\d+)\)|\(0x028a\)\s*\||\bcurrent u4Sel:)' 'the outsel completion line'
+    if ($completion.Groups[1].Value -cne '-1') { throw 'Unexpected completion after the outsel response.' }
+
     [pscustomobject] @{
-        Register = [Convert]::ToUInt32($register.Groups[1].Value, 16)
+        Register = [Convert]::ToUInt32($words[0], 16)
         Selector = $selector.Groups[1].Value
     }
+}
+
+function Read-AudioState {
+    # Different row widths distinguish adjacent reads if an old response arrives late.
+    $single = Read-AudioSample 1
+    $triple = Read-AudioSample 3
+    if ($single.Register -ne $triple.Register -or $single.Selector -ne $triple.Selector) {
+        throw 'The two 0x28A and outsel samples disagree.'
+    }
+    return $single
 }
 
 $capture = @{ Process = $null; Pending = $null }

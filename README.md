@@ -12,7 +12,7 @@ The Samsung system reported Dolby Digital 5.1, yet a rear-channel test was audib
 | Audio system | Samsung HT-J5530(F), connected over HDMI ARC |
 | Playback at the Samsung | Dolby Digital 5.1 during the reported listening test |
 
-The experiment covers this setup only. The tested `/60` unit identifies itself internally as `50PUS7303/RU`. Other models, firmware versions, and audio systems are unverified.
+The tested `/60` unit identifies itself internally as `50PUS7303/RU`. See the [compatibility record](COMPATIBILITY.md) for the scope of the observations and the [research notes](RESEARCH.md) for the ADSP and mixer investigation.
 
 ## What the A/B/A experiment showed
 
@@ -44,9 +44,13 @@ adb devices
 ./Philips-ArcDownmixFix.ps1 -Serial 'TV_SERIAL' -Action Apply
 ```
 
-The default action checks the value without writing the audio register. `Apply` writes `0x0` only when a fresh read shows `0x100` and `outsel` reports `0`. A second `rr` and argument-free `outsel` query must then report `0x0` and selector `0`. The script stops on an unexpected value, missing response, command error or failed verification. It attempts `b.scm 2` after entering CLI mode and requires a matching mode confirmation before reporting success. Logcat responses are read in memory. Successful readback verifies the device state. Use the rear-channel test to verify the audible effect on your setup.
+The default action checks the audio register without writing it. `Apply` writes `0x0` only when two `rr` and argument-free `outsel` sample pairs agree on `0x100` and selector `0`. The same checks after the write must agree on `0x0` and selector `0`. The script stops on unexpected values, ambiguous or missing replies, command errors, and failed verification. It attempts `b.scm 2` once entry has been attempted and requires a matching mode confirmation before reporting success.
 
-The new release script was exercised with simulated ADB responses. The hardware observations above came from the original experiment and the earlier monitor.
+Each pair uses a fresh logcat marker. One-word and three-word replies give the script a way to catch some delayed or duplicate output from the MediaTek CLI. The CLI provides no request IDs, so a marker and matching replies cannot prove that every line is tied to a particular command. Keep other CLI sessions closed during the run.
+
+The script tolerates the known `/proc/sys/kernel/printk` permission warning only for `cli_shell` calls with an ADB exit code of zero. It still requires the expected log responses and rejects other stderr diagnostics. Logcat is read in memory.
+
+The updated script completed a live Check → Rollback → Apply → Check cycle on the tested TV. The remote run verified the CLI and register values. Use the rear-channel test to verify the audible effect on your setup. [Live-test details](COMPATIBILITY.md#observations-on-this-setup)
 
 ## Roll back manually
 
@@ -71,3 +75,7 @@ adb -s TV_SERIAL logcat -T 1 -v threadtime -s MTK_KL
 5. On success or failure, run `adb -s TV_SERIAL shell cli_shell b.scm 2` and confirm mode `2` in the log.
 
 On this firmware the argument-free `outsel` command prints usage followed by the current selector. The CLI's logged return value `(-1)` accompanies the query in the experiment. The current selector line is the reading used for verification.
+
+## License
+
+The original script and documentation are dedicated under [CC0 1.0 Universal](LICENSE) to the extent permitted by law. This applies to the original material in this repository. Third-party firmware, proprietary code, and trademarks remain subject to their respective rights.
