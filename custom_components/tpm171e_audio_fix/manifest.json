@@ -1,0 +1,17 @@
+{
+  "domain": "tpm171e_audio_fix",
+  "name": "TPM171E Audio Fix",
+  "after_dependencies": [
+    "androidtv"
+  ],
+  "codeowners": [
+    "@uccae"
+  ],
+  "config_flow": true,
+  "documentation": "https://github.com/uccae/tpm171e-audio-fix/blob/main/HOME_ASSISTANT.md",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/uccae/tpm171e-audio-fix/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

@@ -2,6 +2,10 @@
 
 The Samsung system reported Dolby Digital 5.1, yet `Center_only.ac3` was audible through the front left and right speakers as well as the center. On one Philips TV, changing the live APROC value at `0x28A` from `0x100` to `0x0` removed that bleed. Restoring `0x100` brought it back. A separate listening check used a rear-heavy Apple Music mix.
 
+## Home Assistant
+
+For automatic recovery and installation through HACS, see [TPM171E Audio Fix for Home Assistant](HOME_ASSISTANT.md).
+
 ## Downloads
 
 - [Download the patch ZIP](https://github.com/uccae/tpm171e-audio-fix/archive/refs/heads/main.zip)

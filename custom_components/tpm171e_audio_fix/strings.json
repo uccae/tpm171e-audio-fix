@@ -1,0 +1,129 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Choose an ADB connection",
+        "menu_options": {
+          "shared": "Use Android Debug Bridge's ADB server",
+          "standalone": "Use a separate ADB server"
+        }
+      },
+      "shared": {
+        "title": "Use the same ADB server",
+        "description": "Select an Android Debug Bridge player configured with an ADB server. For reliable standby detection, select a separate TV power entity if available.",
+        "data": {
+          "adb_entity": "Android Debug Bridge media player",
+          "power_entity": "TV power entity"
+        }
+      },
+      "standalone": {
+        "title": "Use an ADB server with a TV power entity",
+        "description": "Use this mode when Android Debug Bridge does not manage this TV. Leave the TV on for the compatibility check.",
+        "data": {
+          "power_entity": "TV power entity",
+          "server": "ADB server host",
+          "server_port": "ADB server port",
+          "tv_host": "TV address",
+          "tv_port": "TV ADB port"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Enter a valid hostname or IP address.",
+      "adb_entry_missing": "The Android Debug Bridge entry is missing or disabled.",
+      "direct_adb": "Reconfigure Android Debug Bridge to use an ADB server before sharing its connection.",
+      "use_shared": "This TV is configured in Android Debug Bridge. Choose the shared connection.",
+      "unsupported": "Only the verified Philips 50PUS7303/60 firmware is supported.",
+      "cannot_connect": "Turn the TV on, check the ADB server and accept the debugging prompt on the TV."
+    },
+    "abort": {
+      "already_configured": "This TV is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Automatic restoration",
+        "data": {
+          "auto_restore": "Automatic restoration",
+          "interval": "Check interval in minutes"
+        }
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "patch_status": {
+        "name": "Patch status",
+        "state": {
+          "waiting": "Waiting for first check",
+          "active": "Fix active",
+          "reset": "Register restored to the factory value",
+          "other_path": "Unexpected audio selector",
+          "unknown": "Unknown register or ambiguous response",
+          "offline": "ADB unavailable",
+          "sleeping": "TV asleep or active state unconfirmed",
+          "unsupported": "Unsupported model or firmware",
+          "recovery_required": "Guest CLI mode needs verification",
+          "connection_changed": "ADB configuration changed"
+        }
+      },
+      "register": {
+        "name": "APROC register 0x28A"
+      },
+      "last_fixed": {
+        "name": "Last successful fix"
+      },
+      "restorations": {
+        "name": "Automatic restorations"
+      }
+    },
+    "switch": {
+      "auto_restore": {
+        "name": "Automatic restoration"
+      }
+    },
+    "number": {
+      "check_interval": {
+        "name": "Check interval"
+      }
+    },
+    "button": {
+      "check": {
+        "name": "Check"
+      },
+      "apply": {
+        "name": "Apply fix"
+      },
+      "rollback": {
+        "name": "Roll back"
+      }
+    }
+  },
+  "exceptions": {
+    "busy": {
+      "message": "A check is already in progress. Try again when it finishes."
+    },
+    "tv_asleep": {
+      "message": "Turn on the TV and wait for the power entity to report that it is awake."
+    },
+    "offline": {
+      "message": "Could not get a verified response from ADB."
+    },
+    "unsupported": {
+      "message": "Only the verified Philips 50PUS7303/60 firmware is supported."
+    },
+    "connection_changed": {
+      "message": "The ADB configuration has changed. Reconfigure the integration to use the current ADB server."
+    },
+    "recovery_required": {
+      "message": "Guest CLI mode could not be confirmed. With the TV on and connected, run Check manually before applying again."
+    },
+    "unknown": {
+      "message": "The register or readback could not be verified."
+    },
+    "other_path": {
+      "message": "The audio output selector must be 0 to write the register."
+    }
+  }
+}
