@@ -178,6 +178,8 @@ class Controller:
         if self.fix.recovery_required:
             status = "recovery_required"
         if self.status != status or self.reading is not None:
+            if status == "recovery_required" and self.status != status:
+                _LOGGER.warning("Guest CLI mode needs verification before the next DSP write")
             self.status = status
             self.reading = None
             self.notify()
@@ -404,6 +406,8 @@ class Controller:
                     self._retry_recovery = False
                     # A separate, freshly sampled transaction is required for writes.
                     self._followup = automatic and self.auto
+            if result.wrote:
+                _LOGGER.info("Verified APROC 0x28A write: 0x%X", result.reading.register)
             if result.wrote and action == Action.APPLY:
                 self.last_fixed = utcnow()
                 if automatic:

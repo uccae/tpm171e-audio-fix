@@ -65,7 +65,10 @@ def journal_pending(path):
         return False
 
 
+def _write_journal(path, pending):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    write_utf8_file_atomic(path, "1" if pending else "0", private=True)
+
+
 async def async_write_journal(hass, path, pending):
-    await hass.async_add_executor_job(
-        write_utf8_file_atomic, path, "1" if pending else "0", True
-    )
+    await hass.async_add_executor_job(_write_journal, path, pending)

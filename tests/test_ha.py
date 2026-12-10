@@ -43,7 +43,7 @@ DATA = {
 }
 
 
-def make_entry(domain=DOMAIN, data=None, options=None):
+def make_entry(domain=DOMAIN, data=None, options=None, *, version=1):
     return ConfigEntry(
         data=data or DATA,
         discovery_keys=MappingProxyType({}),
@@ -54,7 +54,7 @@ def make_entry(domain=DOMAIN, data=None, options=None):
         subentries_data=None,
         title="ARC",
         unique_id="tv:5555",
-        version=1,
+        version=version,
     )
 
 
@@ -206,6 +206,7 @@ async def test_home_assistant_loads_and_unloads_the_config_entry(tmp_path):
     await hass.config_entries.async_add(entry)
     try:
         assert entry.state == ConfigEntryState.LOADED
+        assert entry.version == 2 and entry.data["connection_mode"] == "standalone"
         await hass.async_block_till_done()
         registered = entity_registry.async_entries_for_config_entry(
             entity_registry.async_get(hass), entry.entry_id
@@ -373,3 +374,35 @@ async def test_direct_controller_loads_pending_transaction_journal(tmp_path):
     await runtime.async_load()
     assert runtime.fix.recovery_required and runtime._retry_recovery
     assert runtime.status == "recovery_required"
+
+
+
+@pytest.mark.asyncio
+async def test_direct_entry_reloads_while_tv_is_offline(tmp_path, monkeypatch):
+    from homeassistant.bootstrap import async_load_base_functionality
+    from homeassistant.config_entries import ConfigEntryState
+
+    from custom_components.tpm171e_audio_fix.adb import AdbDisconnected
+    from custom_components.tpm171e_audio_fix.adb_direct import AdbDirect
+    from custom_components.tpm171e_audio_fix.const import DIRECT, MODE
+
+    hass = make_hass(tmp_path)
+    await async_load_base_functionality(hass)
+    bind = AsyncMock(side_effect=AdbDisconnected())
+    monkeypatch.setattr(AdbDirect, "bind", bind)
+    entry = make_entry(
+        data={MODE: DIRECT, TV_HOST: "192.0.2.10", TV_PORT: 5555}, version=2
+    )
+    await hass.config_entries.async_add(entry)
+    try:
+        assert entry.state == ConfigEntryState.LOADED
+        first = entry.runtime_data
+        path = tmp_path / ".storage" / f"{DOMAIN}.adbkey"
+        pem = path.read_bytes()
+        assert await hass.config_entries.async_reload(entry.entry_id)
+        assert entry.runtime_data is not first
+        assert first._stopped
+        assert path.read_bytes() == pem
+    finally:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
