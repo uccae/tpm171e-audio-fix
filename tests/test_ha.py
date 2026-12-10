@@ -270,3 +270,106 @@ async def test_shared_connection_rejects_direct_mode_and_reuses_server(
     )
     with pytest.raises(ValueError, match="use_shared"):
         connection.connection_for(hass, DATA)
+
+
+
+@pytest.mark.asyncio
+async def test_direct_config_flow_only_needs_ip_port_and_rsa(tmp_path, monkeypatch):
+    from custom_components.tpm171e_audio_fix.const import DIRECT, MODE
+
+    hass = make_hass(tmp_path)
+    flow = config_flow.AudioFixConfigFlow()
+    flow.hass = hass
+    flow.handler = DOMAIN
+    flow.flow_id = "direct-flow"
+    flow.context = {"source": "user"}
+    form = await flow.async_step_direct()
+    fields = FlowManagerIndexView(hass.config_entries.flow)._prepare_result_json(
+        form
+    )["data_schema"]
+    assert {field["name"] for field in fields} == {TV_HOST, TV_PORT}
+    assert (await flow.async_step_direct({TV_HOST: "tv", TV_PORT: 5555}))["errors"] == {
+        TV_HOST: "invalid_ip"
+    }
+    probe = AsyncMock(side_effect=["authorization_required", None])
+    monkeypatch.setattr(flow, "_probe_direct", probe)
+    data = {TV_HOST: "192.0.2.10", TV_PORT: 5555}
+    for expected in ("form", "create_entry"):
+        result = await flow.async_step_direct(data)
+        assert result["type"] == "progress"
+        await result["progress_task"]
+        assert (await flow.async_step_direct_authorize())["type"] == "progress_done"
+        result = await flow.async_step_direct_result()
+        assert result["type"] == expected
+        if expected == "form":
+            assert result["errors"] == {"base": "authorization_required"}
+        else:
+            assert result["data"] == {**data, MODE: DIRECT}
+
+
+@pytest.mark.asyncio
+async def test_identity_survives_restart_and_rejects_corruption(tmp_path):
+    import stat
+
+    from custom_components.tpm171e_audio_fix.identity import async_identity
+
+    hass = make_hass(tmp_path)
+    first, concurrent = await asyncio.gather(async_identity(hass), async_identity(hass))
+    assert first is concurrent
+    path = tmp_path / ".storage" / f"{DOMAIN}.adbkey"
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    restarted = await async_identity(make_hass(tmp_path))
+    assert restarted.public_key().public_numbers() == first.public_key().public_numbers()
+    path.write_text("invalid identity")
+    with pytest.raises(ValueError):
+        await async_identity(make_hass(tmp_path))
+    assert path.read_text() == "invalid identity"
+
+
+@pytest.mark.asyncio
+async def test_direct_monitor_observes_wake_network_loss_and_new_session(
+    tmp_path, monkeypatch
+):
+    from custom_components.tpm171e_audio_fix.adb import AdbDisconnected, ShellResult
+    from custom_components.tpm171e_audio_fix.adb_direct import AdbDirect
+    from custom_components.tpm171e_audio_fix.const import DIRECT, MODE
+
+    hass = make_hass(tmp_path)
+    entry = make_entry(data={MODE: DIRECT, TV_HOST: "192.0.2.10", TV_PORT: 5555})
+    client = AdbDirect("192.0.2.10", 5555, None)
+    runtime = controller.Controller(hass, entry, client)
+    monkeypatch.setattr(controller, "_DIRECT_POLL", 0)
+    monkeypatch.setattr(controller, "_DIRECT_RETRY", (0,))
+    states = []
+    first, second = AsyncMock(), AsyncMock()
+    first.shell.side_effect = [
+        ShellResult("mWakefulness=Asleep\nDisplay Power: state=OFF", "", 0),
+        ShellResult("mWakefulness=Awake\nDisplay Power: state=ON", "", 0),
+    ]
+
+    async def last_probe(_):
+        runtime._stopped = True
+        return ShellResult("mWakefulness=Awake\nDisplay Power: state=ON", "", 0)
+
+    second.shell.side_effect = last_probe
+    client.bind = AsyncMock(side_effect=[first, first, AdbDisconnected(), second])
+    monkeypatch.setattr(runtime, "schedule", lambda: states.append(runtime.status))
+    await asyncio.wait_for(runtime._track_direct(), 1)
+    assert states == ["sleeping", "offline"]
+    assert runtime.connection_status == "connected"
+
+
+@pytest.mark.asyncio
+async def test_direct_controller_loads_pending_transaction_journal(tmp_path):
+    from custom_components.tpm171e_audio_fix.adb_direct import AdbDirect
+    from custom_components.tpm171e_audio_fix.const import DIRECT, MODE
+    from custom_components.tpm171e_audio_fix.identity import async_write_journal, journal_path
+
+    hass = make_hass(tmp_path)
+    entry = make_entry(data={MODE: DIRECT, TV_HOST: "192.0.2.10", TV_PORT: 5555})
+    await async_write_journal(hass, journal_path(hass, entry.entry_id), True)
+    client = AdbDirect("192.0.2.10", 5555, None)
+    runtime = controller.Controller(hass, entry, client)
+    await runtime.async_load()
+    assert runtime.fix.recovery_required and runtime._retry_recovery
+    assert runtime.status == "recovery_required"

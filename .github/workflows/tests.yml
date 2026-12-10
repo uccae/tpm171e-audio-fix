@@ -1,0 +1,37 @@
+name: Home Assistant integration tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - python: "3.13"
+            home-assistant: "2025.10.4"
+            additional: "pycares<5"
+          - python: "3.14"
+            home-assistant: "2026.12.1"
+            additional: ""
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install test dependencies
+        env:
+          HA_VERSION: ${{ matrix.home-assistant }}
+          EXTRA_DEPENDENCY: ${{ matrix.additional }}
+        run: |
+          dependencies=("homeassistant==$HA_VERSION" pytest pytest-asyncio)
+          if [[ -n "$EXTRA_DEPENDENCY" ]]; then dependencies+=("$EXTRA_DEPENDENCY"); fi
+          python -m pip install "${dependencies[@]}"
+      - name: Run integration tests
+        run: python -m pytest -q -o asyncio_default_fixture_loop_scope=function

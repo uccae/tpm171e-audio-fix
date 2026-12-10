@@ -2,12 +2,12 @@
 
 import asyncio
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from uuid import uuid4
 
-from .adb import TIMEOUT, AdbError, AdbServer
+from .adb import TIMEOUT, AdbError, BindableAdb, ShellTransport
 
 COMPATIBILITY = {
     "persist.sys.set_type": "50PUS7303/RU",
@@ -71,7 +71,7 @@ class Result:
     wrote: bool = False
 
 
-async def _shell(server: AdbServer, command: str) -> str:
+async def _shell(server: ShellTransport, command: str) -> str:
     result = await server.shell(command)
     diagnostics = [line.strip() for line in result.stderr.splitlines() if line.strip()]
     if command.startswith("cli_shell "):
@@ -81,7 +81,7 @@ async def _shell(server: AdbServer, command: str) -> str:
     return result.stdout
 
 
-async def verify_device(server: AdbServer) -> None:
+async def verify_device(server: ShellTransport) -> None:
     for property_name, expected in COMPATIBILITY.items():
         if await _shell(server, f"getprop {property_name}") != expected:
             raise Unsupported("TV model, platform or firmware is outside the allowlist")
@@ -153,7 +153,7 @@ async def _read(server, lines) -> Reading:
 class AudioFix:
     """Serialize complete CLI transactions for one TV."""
 
-    def __init__(self, server: AdbServer) -> None:
+    def __init__(self, server: BindableAdb) -> None:
         self.server = server
         self.lock = asyncio.Lock()
         self.recovery_required = False
@@ -196,11 +196,15 @@ class AudioFix:
         *,
         may_write: Callable[[], bool],
         may_check: Callable[[], bool] | None = None,
+        confirm_awake: Callable[[ShellTransport], Awaitable[bool]] | None = None,
+        journal: Callable[[bool], Awaitable[None]] | None = None,
     ) -> Result:
         async with self.lock:
             server = await self.server.bind()
             await verify_device(server)
-            if may_check is not None and not may_check():
+            if (may_check is not None and not may_check()) or (
+                confirm_awake is not None and not await confirm_awake(server)
+            ):
                 raise Inactive("TV is asleep")
             async with server.logcat() as lines:
                 await _boundary(server, lines)
@@ -213,6 +217,8 @@ class AudioFix:
                     await _boundary(server, lines)
                 if may_check is not None and not may_check():
                     raise Inactive("TV is asleep")
+                if journal is not None:
+                    await journal(True)
                 try:
                     await _shell(server, "cli_shell b.scm 0")
                     await _mode(lines, 0)
@@ -226,6 +232,10 @@ class AudioFix:
                     target = 0x100 if action == Action.ROLLBACK else 0
                     if before.register == target:
                         return Result(before)
+                    if confirm_awake is not None and (
+                        not await confirm_awake(server) or not may_write()
+                    ):
+                        return Result(before)
                     await _shell(server, f"cli_shell aud.aproc.rw 0x28a 0x{target:x}")
                     after = await _read(server, lines)
                     if after != Reading(target, 0):
@@ -233,3 +243,5 @@ class AudioFix:
                     return Result(after, wrote=True)
                 finally:
                     await self._finish(server, lines)
+                    if journal is not None:
+                        await journal(False)

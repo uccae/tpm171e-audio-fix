@@ -20,19 +20,22 @@ STATES = [
     "unsupported",
     "recovery_required",
     "connection_changed",
+    "authorization_required",
+    "connection_error",
 ]
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
     controller = entry.runtime_data
-    async_add_entities(
-        [
-            PatchStatus(controller, "patch_status"),
-            Register(controller, "register"),
-            LastFixed(controller, "last_fixed"),
-            Restorations(controller, "restorations"),
-        ]
-    )
+    entities = [
+        PatchStatus(controller, "patch_status"),
+        Register(controller, "register"),
+        LastFixed(controller, "last_fixed"),
+        Restorations(controller, "restorations"),
+    ]
+    if controller.direct:
+        entities.append(ConnectionStatus(controller, "connection_status"))
+    async_add_entities(entities)
 
 
 class PatchStatus(FixEntity, SensorEntity):
@@ -70,3 +73,22 @@ class Restorations(FixEntity, SensorEntity):
     @property
     def native_value(self):
         return self.controller.restorations
+
+
+
+class ConnectionStatus(FixEntity, SensorEntity):
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_options = [
+        "waiting",
+        "connecting",
+        "authorizing",
+        "connected",
+        "authorization_required",
+        "offline",
+        "connection_error",
+    ]
+
+    @property
+    def native_value(self):
+        return self.controller.connection_status

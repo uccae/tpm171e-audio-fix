@@ -12,3 +12,7 @@ INTERVAL = "interval"
 DEFAULT_INTERVAL = 30
 MIN_INTERVAL = 5
 MAX_INTERVAL = 180
+MODE = "connection_mode"
+DIRECT = "direct"
+SHARED = "shared"
+STANDALONE = "standalone"

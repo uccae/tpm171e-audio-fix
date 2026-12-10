@@ -8,22 +8,30 @@ Supported TV: Philips **50PUS7303/60** (internal set type `50PUS7303/RU`), MT589
 
 1. In HACS, open **⋮ → Custom repositories**. Add **`https://github.com/uccae/tpm171e-audio-fix`** as an **Integration**.
 2. Download **TPM171E Audio Fix**, then restart Home Assistant.
-3. Open **Settings → Devices & services → Add integration → TPM171E Audio Fix**. Keep the TV on and approve its ADB debugging prompt if one appears.
+3. Keep the TV on and enable its existing network ADB setting. In **Settings → Devices & services → Add integration → TPM171E Audio Fix**, choose **Connect directly to the TV** and enter its IP address and ADB port (default **5555**).
+4. If the TV displays an RSA debugging prompt, select **Always allow from this computer** and confirm. Leave the setup open until the compatibility check finishes.
 
-Minimum Home Assistant version: **2025.10**. The integration has no additional Python packages. It needs an Android Platform-Tools ADB server reachable from Home Assistant, typically on port **5037**. The TV must already allow network ADB (typically port **5555**). Keep the ADB server local to your trusted network; the server endpoint itself is not authenticated. [HACS custom repository guide](https://www.hacs.xyz/docs/faq/custom_repositories/)
+Minimum Home Assistant version is **2025.10**. Direct mode uses the Python runtime and the cryptography package shipped with Home Assistant. It uses classic network ADB with `shell,v2` and an RSA prompt. The newer Wireless Debugging pairing-code mode is a different protocol. Keep network ADB on a trusted LAN. [HACS custom repository guide](https://www.hacs.xyz/docs/faq/custom_repositories/)
 
 ## Choose the connection
 
-- **Use Android Debug Bridge’s ADB server:** Select the existing Android Debug Bridge media player. If it uses its built-in direct ADB client, reconfigure it to use an ADB server first. The integration reuses the server and the existing TV transport. It does not disconnect it, replace its keys or ask it to reconnect. [Android Debug Bridge setup](https://www.home-assistant.io/integrations/androidtv/)
-- **Use a separate ADB server:** If Android Debug Bridge does not manage this TV, enter the server address and the TV address, and select a TV power entity. This integration asks the server to attach the TV when no transport exists at setup or during an eligible check. It leaves offline and unauthorized transports to the server and TV to resolve.
+- **Connect directly to the TV (recommended).** Home Assistant stores one RSA identity for this integration in the private file `.storage/tpm171e_audio_fix.adbkey` inside the HA configuration directory. The private key persists across reconnects, reloads and updates. Keep the file when moving your Home Assistant installation. If the TV revokes the key, turn it on and approve the same key on the next attempt.
+- **Use Android Debug Bridge’s ADB server.** Select an existing Android Debug Bridge media player configured with an ADB server. Audio Fix reuses that server and transport. A separately selected TV power entity can improve standby detection. [Android Debug Bridge setup](https://www.home-assistant.io/integrations/androidtv/)
+- **Use a separate ADB server.** Enter the server address and port (typically **5037**), the TV address and port, and a TV power entity. Audio Fix asks the server to attach the TV when there is no transport. Keep the server on a trusted network because its client endpoint has no authentication.
 
-The Android Debug Bridge action returns a single command response via the media player. It does not expose a transaction with a separate logcat stream, command stderr and exit status. This integration opens client sockets to the **same** server, pins every command in one transaction to a single ADB transport ID, and uses Android’s `shell,v2` protocol. Older servers or TV daemons that do not expose transport IDs and shell v2 fail before any write. [ADB server protocol](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/dev/services.md)
+Existing configurations retain their connection mode, entities, settings and counters on update. To move one to direct mode, open that entry’s **⋮ → Reconfigure**, select **Connect directly to the TV** and enter the same TV’s IP address and port. The TV can require one confirmation for this installation’s direct-mode RSA identity.
+
+The Android Debug Bridge service does not expose a transaction with a live logcat stream, separate stdout and stderr, and a command exit status. Direct mode uses multiplexed `shell,v2,raw` streams on one socket. Server mode pins each transaction to an ADB transport ID. A socket disconnect invalidates its direct transaction. Completion on a new socket always starts with fresh device and DSP checks. [ADB server protocol](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/docs/dev/services.md)
 
 ### Power and reconnection
 
-A binary sensor with an explicit **on/off** television state is useful. A suitable media player can also be used. Android Debug Bridge maps both idle and standby to `idle`. If it provides your power state, the integration waits for `on` or playback activity (playing, paused or buffering) instead of treating `idle` as on. A separate power entity enables checks on wake even when there is no playback.
+Direct mode polls Android’s power service using `dumpsys power`. It waits for both awake wakefulness and a display state of `ON` before entering the vendor CLI. If needed, use **Reconfigure** to set a separate TV power entity. Power is checked again before a DSP write. The **ADB connection** sensor distinguishes waiting, connecting, RSA authorization, connected, offline and protocol errors.
 
-Home Assistant listens for server-side device changes and power transitions. It coalesces startup, wake and reconnect events, waits briefly for the audio path to settle, and limits intervals to **5–180 minutes**. If the ADB server stops responding, the integration makes up to three bounded attempts to resubscribe at increasing delays. A later power or interval event can start a new subscription after those attempts are exhausted. The integration does not poll the TV while the power state is off, sleeping or unknown. Keep the Windows/macOS tool and custom vendor CLI automations closed during Home Assistant operations.
+The integration checks after startup, wake and reconnection, and on the configured **5–180 minute** interval. Direct reconnect attempts are spaced out after failures. A pending CLI recovery after transport loss is attempted without a DSP write. If guest mode is confirmed, a separate check can restore the fix from fresh readings. If cleanup cannot be confirmed on a live connection, run **Check** manually.
+
+In server mode, a binary sensor with an explicit **on/off** TV state is useful. If the Android Debug Bridge media player supplies the power state, Audio Fix treats its `idle` state as ambiguous because it also represents standby. Audio Fix listens for server-side transport events and retries the subscription with bounded backoff.
+
+Other ADB clients can remain connected if the TV firmware accepts multiple sessions. Use a shared ADB server if the firmware allows one client at a time. Close competing vendor `cli_shell` sessions and Windows/macOS tools when Audio Fix is operating. MediaTek’s log has no request IDs, so concurrent vendor commands can make an otherwise valid-looking reply ambiguous.
 
 ## Use the controls
 
@@ -41,17 +49,22 @@ Home Assistant listens for server-side device changes and power transitions. It 
 
 The interval and auto-restore setting are also available under **Configure**. The timestamp and counter persist across restarts.
 
-> **Warning:** Applying or rolling back changes an undocumented DSP register. Audio loss or a television hang is possible. If the TV stops responding, restart it and allow ADB to reconnect. An unconfirmed return to guest CLI mode blocks automatic checks and writes. With the TV awake, press **Check** manually to attempt recovery before enabling further writes.
+> **Warning:** Applying or rolling back changes an undocumented DSP register. Audio loss or a television hang is possible. If the TV stops responding, restart it and allow ADB to reconnect. An unconfirmed return to guest CLI mode blocks DSP writes. When recovery is reported, keep the TV awake and use **Check** to verify guest mode if automatic recovery after a direct disconnect does not complete.
 
 A fresh marker separates each sample from buffered logcat output. Two samples request one and three words, each followed by an argument-free `outsel` query. Both register values and selectors must agree. Any ambiguity, unknown value, mismatched firmware, lost transport or unexpected stderr stops the write. Guest mode restoration is attempted and awaited even if the operation is cancelled. No root, firmware modification or other vendor diagnostics are used.
 
 ## Validation on hardware
 
-Automatic writes should stay off until the Home Assistant installation has completed **Check → Roll back → Apply → Check** on the verified TV, with no other tool running. Then validate wake, standby, ADB-server restart, TV reboot, a register reset during ordinary playback, and a lost connection during a read. Check that rollback leaves automatic restoration off after reload, and that normal Android Debug Bridge controls continue to work. If using Android Debug Bridge as the power entity, verify that idle and standby handling matches your setup.
+1. Keep automatic writes off during setup. Confirm RSA once with **Always allow**, then restart Home Assistant and reload the integration to check that approval persists. Revoke authorization on the TV and verify that the same identity can be approved again.
+2. On the supported TV, run **Check → Roll back → Apply → Check** with other vendor CLI sessions closed. Use a center-only channel test to verify the audio effect.
+3. Check standby, wake, a full reboot, temporary network loss and wake while there is no playback. Confirm that a register already at the target value is left alone. Check that rollback disables automatic restoration across a reload.
+4. Test reading normal device properties from a second ADB client while Audio Fix runs. If using the server mode, test ADB server restart and the existing Android Debug Bridge controls.
+
+The automated tests use simulated peers and exercise an interrupted write both before and after the TV-side change. They cannot establish Philips firmware behavior, real power reporting, multi-client support or audible output.
 
 ## Development tests
 
-Run from the repository with Python 3.13. The simulated ADB server does not require a TV.
+Run from the repository with Python 3.13 or a Python version supported by the Home Assistant release under test.
 
 ```sh
 python -m pip install homeassistant==2025.10.4 "pycares<5" pytest pytest-asyncio

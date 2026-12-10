@@ -4,7 +4,7 @@ The Samsung system reported Dolby Digital 5.1, yet `Center_only.ac3` was audible
 
 ## Home Assistant
 
-For automatic recovery and installation through HACS, see [TPM171E Audio Fix for Home Assistant](HOME_ASSISTANT.md).
+The Home Assistant integration connects directly to the TV over ADB by default. For installation through HACS and server-mode alternatives, see [TPM171E Audio Fix for Home Assistant](HOME_ASSISTANT.md).
 
 ## Downloads
 
