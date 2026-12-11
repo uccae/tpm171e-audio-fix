@@ -6,15 +6,29 @@ import struct
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, replace
+from typing import Protocol
 
 TIMEOUT = 15
 MAX_PACKET = 1024 * 1024
 SERIAL = re.compile(r"[A-Za-z0-9_.:\[\]-]+\Z")
 PACKET = struct.Struct("<BI")
+LOGCAT = "logcat -T 1 -v threadtime -s MTK_KL:V PhilipsArcFix:V"
 
 
 class AdbError(Exception):
     """The ADB server, transport or shell protocol failed."""
+
+
+class AdbAuthorizationRequired(AdbError):
+    """The TV needs to approve this RSA key."""
+
+
+class AdbProtocolError(AdbError):
+    """The peer does not provide the required ADB protocol."""
+
+
+class AdbDisconnected(AdbError):
+    """A pinned transport is no longer usable."""
 
 
 @dataclass(frozen=True)
@@ -49,6 +63,23 @@ async def _packet(reader) -> tuple[int, bytes]:
     if length > MAX_PACKET:
         raise AdbError("Oversized ADB shell packet")
     return stream_id, await reader.readexactly(length)
+
+
+async def read_shell_result(reader) -> ShellResult:
+    output = {1: bytearray(), 2: bytearray()}
+    while True:
+        stream_id, data = await _packet(reader)
+        if stream_id == 3 and len(data) == 1:
+            return ShellResult(
+                output[1].decode("utf-8", errors="replace").strip(),
+                output[2].decode("utf-8", errors="replace").strip(),
+                data[0],
+            )
+        if stream_id not in output:
+            raise AdbError("Invalid ADB shell packet")
+        output[stream_id].extend(data)
+        if len(output[1]) + len(output[2]) > MAX_PACKET:
+            raise AdbError("Oversized ADB shell response")
 
 
 @dataclass(frozen=True)
@@ -137,36 +168,35 @@ class AdbServer:
             asyncio.timeout(TIMEOUT),
             self._open(f"shell,v2,raw:{command}", transport=True) as reader,
         ):
-            output = {1: bytearray(), 2: bytearray()}
-            while True:
-                stream_id, data = await _packet(reader)
-                if stream_id == 3 and len(data) == 1:
-                    return ShellResult(
-                        output[1].decode("utf-8", errors="replace").strip(),
-                        output[2].decode("utf-8", errors="replace").strip(),
-                        data[0],
-                    )
-                if stream_id not in output:
-                    raise AdbError("Invalid ADB shell packet")
-                output[stream_id].extend(data)
-                if len(output[1]) + len(output[2]) > MAX_PACKET:
-                    raise AdbError("Oversized ADB shell response")
+            return await read_shell_result(reader)
 
     @asynccontextmanager
     async def logcat(self):
-        command = "logcat -T 1 -v threadtime -s MTK_KL:V PhilipsArcFix:V"
-        async with self._open(f"shell,v2,raw:{command}", transport=True) as reader:
-            yield _LogLines(reader)
+        async with self._open(f"shell,v2,raw:{LOGCAT}", transport=True) as reader:
+            yield LogLines(reader)
 
 
-class _LogLines:
+class ShellTransport(Protocol):
+    async def shell(self, command: str) -> ShellResult: ...
+
+    def logcat(self): ...
+
+
+class BindableAdb(Protocol):
+    async def bind(self) -> ShellTransport: ...
+
+
+class LogLines:
     def __init__(self, reader):
         self._reader = reader
         self._buffer = bytearray()
 
     async def readline(self) -> str:
         while (end := self._buffer.find(b"\n")) < 0:
-            stream_id, data = await _packet(self._reader)
+            try:
+                stream_id, data = await _packet(self._reader)
+            except EOFError as err:
+                raise AdbError("Logcat closed unexpectedly") from err
             if stream_id == 2 and not data.strip():
                 continue
             if stream_id != 1:

@@ -5,7 +5,7 @@ from ipaddress import ip_address
 from homeassistant.helpers import entity_registry as er
 
 from .adb import AdbServer
-from .const import ADB_ENTITY, SERVER, SERVER_PORT, TV_HOST, TV_PORT
+from .const import ADB_ENTITY, DIRECT, MODE, SERVER, SERVER_PORT, TV_HOST, TV_PORT
 
 
 def normalize_host(value: str) -> str:
@@ -31,6 +31,8 @@ def android_entry(hass, entity_id):
 
 def connection_for(hass, data) -> AdbServer:
     """Use the same ADB server or reject a conflicting direct connection."""
+    if data.get(MODE) == DIRECT:
+        raise ValueError("Direct ADB must be initialized with its stored identity")
     if source := data.get(ADB_ENTITY):
         entry = android_entry(hass, source)
         if not entry or entry.disabled_by is not None:

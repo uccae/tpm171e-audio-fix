@@ -4,6 +4,7 @@
       "user": {
         "title": "Choose an ADB connection",
         "menu_options": {
+          "direct": "Connect directly to the TV (recommended)",
           "shared": "Use Android Debug Bridge's ADB server",
           "standalone": "Use a separate ADB server"
         }
@@ -26,6 +27,23 @@
           "tv_host": "TV address",
           "tv_port": "TV ADB port"
         }
+      },
+      "reconfigure": {
+        "title": "Choose an ADB connection",
+        "menu_options": {
+          "direct": "Connect directly to the TV (recommended)",
+          "shared": "Use Android Debug Bridge's ADB server",
+          "standalone": "Use a separate ADB server"
+        }
+      },
+      "direct": {
+        "title": "Connect to the TV",
+        "description": "Turn on the TV and enable network ADB. If the TV asks to approve the RSA key, select Always allow from this computer and confirm.",
+        "data": {
+          "tv_host": "TV IP address",
+          "tv_port": "TV ADB port",
+          "power_entity": "Optional TV power entity"
+        }
       }
     },
     "error": {
@@ -34,10 +52,20 @@
       "direct_adb": "Reconfigure Android Debug Bridge to use an ADB server before sharing its connection.",
       "use_shared": "This TV is configured in Android Debug Bridge. Choose the shared connection.",
       "unsupported": "Only the verified Philips 50PUS7303/60 firmware is supported.",
-      "cannot_connect": "Turn the TV on, check the ADB server and accept the debugging prompt on the TV."
+      "cannot_connect": "Turn the TV on, check the ADB server and accept the debugging prompt on the TV.",
+      "invalid_ip": "Enter a valid IPv4 or IPv6 address.",
+      "duplicate_target": "This address and port belong to another Audio Fix entry.",
+      "cannot_connect_direct": "Turn on the TV and check the IP address, port and network ADB settings.",
+      "authorization_required": "Confirm the RSA key on the TV. Turn on Always allow from this computer and try again.",
+      "connection_error": "The TV did not provide the required ADB shell v2 connection.",
+      "storage_error": "Could not read or save the ADB identity in the Home Assistant configuration directory."
     },
     "abort": {
-      "already_configured": "This TV is already configured."
+      "already_configured": "This TV is already configured.",
+      "reconfigure_successful": "The connection settings were saved."
+    },
+    "progress": {
+      "approve_rsa": "Connecting to the TV. If prompted on the TV, enable Always allow from this computer and confirm the RSA key."
     }
   },
   "options": {
@@ -65,7 +93,9 @@
           "sleeping": "TV asleep or active state unconfirmed",
           "unsupported": "Unsupported model or firmware",
           "recovery_required": "Guest CLI mode needs verification",
-          "connection_changed": "ADB configuration changed"
+          "connection_changed": "ADB configuration changed",
+          "authorization_required": "RSA authorization required",
+          "connection_error": "ADB protocol or power check failed"
         }
       },
       "register": {
@@ -76,6 +106,18 @@
       },
       "restorations": {
         "name": "Automatic restorations"
+      },
+      "connection_status": {
+        "name": "ADB connection",
+        "state": {
+          "waiting": "Waiting for the TV",
+          "connecting": "Connecting",
+          "authorizing": "Waiting for RSA confirmation on the TV",
+          "connected": "Connected",
+          "authorization_required": "RSA authorization required",
+          "offline": "TV or network unavailable",
+          "connection_error": "ADB protocol or power check failed"
+        }
       }
     },
     "switch": {
@@ -105,7 +147,7 @@
       "message": "A check is already in progress. Try again when it finishes."
     },
     "tv_asleep": {
-      "message": "Turn on the TV and wait for the power entity to report that it is awake."
+      "message": "Turn on the TV and wait for an awake state to be confirmed."
     },
     "offline": {
       "message": "Could not get a verified response from ADB."
@@ -124,6 +166,15 @@
     },
     "other_path": {
       "message": "The audio output selector must be 0 to write the register."
+    },
+    "authorization_required": {
+      "message": "Confirm the RSA key on the TV. Turn on Always allow from this computer and try again."
+    },
+    "connection_error": {
+      "message": "The TV did not provide the required ADB shell v2 connection."
+    },
+    "storage_error": {
+      "message": "Could not save the CLI recovery journal. Check Home Assistant storage and run Check before trying a write."
     }
   }
 }
