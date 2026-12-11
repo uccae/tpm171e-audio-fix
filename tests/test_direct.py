@@ -66,6 +66,7 @@ class TVSocket:
         self.closed = False
         self.channels = {}
         self.logcat = None
+        self.burst_channel = None
         self.width = 0
 
     def send(self, command, arg0=0, arg1=0, body=b""):
@@ -116,8 +117,10 @@ class TVSocket:
         elif command in (b"OKAY", b"CLSE"):
             assert arg1 == arg0 + 100
             if command == b"OKAY":
-                self.channels[arg0].popleft()
-                self.flush(arg0)
+                queue = self.channels[arg0]
+                queue.popleft()
+                if self.burst_channel != arg0 or (queue and queue[0] is None):
+                    self.flush(arg0)
             else:
                 self.channels.pop(arg0, None)
                 if self.logcat == arg0:
@@ -155,6 +158,15 @@ class TVSocket:
             self.log("old buffered line")
             return
         if command == "stall":
+            return
+        if command == "stdout-then-exit":
+            # Philips sends both frames before consuming either ACK.
+            self.burst_channel = channel
+            stdout = frame(1, b"TPM171E")
+            exit_frame = frame(3, b"\0")
+            self.channels[channel].extend((stdout, exit_frame, None))
+            self.send(b"WRTE", channel + 100, channel, stdout)
+            self.send(b"WRTE", channel + 100, channel, exit_frame)
             return
         if command == "stdout-and-stderr":
             self.output(channel, frame(1, b"out") + frame(2, b"err") + frame(3, b"\7"), finish=True)
@@ -256,6 +268,16 @@ class DirectAdbTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await lines.readline(), "PhilipsArcFix: test")
             self.assertEqual(len(self.tv.sockets), 1)
         self.assertIsNone(self.tv.sockets[0].logcat)
+
+    async def test_philips_sends_multiple_packets_before_first_ack(self):
+        session = await self.client.bind()
+        async with session.logcat() as lines:
+            result = await session.shell("stdout-then-exit")
+            self.assertEqual(result, ShellResult("TPM171E", "", 0))
+            self.assertEqual(await lines.readline(), "old buffered line")
+        self.assertIs(await self.client.bind(), session)
+        self.assertTrue(session.online)
+        self.assertEqual(len(self.tv.sockets), 1)
 
     async def test_network_loss_and_tv_restart_require_new_bind(self):
         old = await self.client.bind()

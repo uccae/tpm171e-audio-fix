@@ -152,10 +152,14 @@ class Controller:
     def _direct_failure(self, err):
         if isinstance(err, AdbAuthorizationRequired):
             status = "authorization_required"
-        elif isinstance(err, AdbProtocolError):
+        elif isinstance(err, AdbProtocolError) or isinstance(err.__cause__, AdbProtocolError):
             status = "connection_error"
         else:
             status = "offline"
+        if status != self.connection_status:
+            cause = err.__cause__
+            detail = cause if isinstance(cause, AdbError) else err
+            _LOGGER.debug("Direct ADB attempt failed: %s", detail)
         self._connection_status(status)
         self._online = False
         self._tv_awake = False

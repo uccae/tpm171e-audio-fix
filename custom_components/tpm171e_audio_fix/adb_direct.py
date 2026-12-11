@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import struct
+from collections import deque
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 
@@ -20,6 +21,7 @@ from .adb import (
 _HEADER = struct.Struct("<4s5I")
 _VERSION = 0x01000000
 _PAYLOAD = 4096
+_MAX_PENDING_PACKETS = 64
 _CONNECT_TIMEOUT = 5
 _AUTH_TIMEOUT = 40
 _DISCONNECT_ERRORS = (OSError, EOFError, TimeoutError)
@@ -72,21 +74,19 @@ class _Channel:
     remote_id: int | None = None
     closed: bool = False
     ready: asyncio.Event = field(default_factory=asyncio.Event)
-    pending: bytes | None = None
+    pending: deque[bytes] = field(default_factory=deque)
     buffer: bytearray = field(default_factory=bytearray)
 
     async def readexactly(self, count):
         while len(self.buffer) < count:
             await self.ready.wait()
             self.session.require_online()
-            if self.pending is None:
+            if not self.pending:
                 raise EOFError
-            self.buffer.extend(self.pending)
-            self.pending = None
+            self.buffer.extend(self.pending.popleft())
             if not self.closed:
-                self.ready.clear()
-                # One outstanding WRTE per stream keeps quiet or backed-up logcat
-                # independent of command responses without an unbounded queue.
+                if not self.pending:
+                    self.ready.clear()
                 await self.session.send(b"OKAY", self.local_id, self.remote_id)
         result = bytes(self.buffer[:count])
         del self.buffer[:count]
@@ -163,9 +163,12 @@ class AdbSession:
                     command == b"WRTE"
                     and channel.remote_id == remote_id
                     and not channel.closed
-                    and channel.pending is None
                 ):
-                    channel.pending = data
+                    # Philips can send stdout and the exit frame in separate
+                    # WRTE packets before it receives the first acknowledgement.
+                    if len(channel.pending) >= _MAX_PENDING_PACKETS:
+                        raise AdbProtocolError("Too many pending ADB stream packets")
+                    channel.pending.append(data)
                     channel.ready.set()
                 else:
                     raise AdbProtocolError("Invalid ADB stream state")
